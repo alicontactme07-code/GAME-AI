@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>🎹 بيانو باليد</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+<style>
+body {
+  background: linear-gradient(#000428,#004e92);
+  color:white;
+  font-family:Cairo;
+  text-align:center;
+}
+canvas {
+  background:#111;
+  border-radius:15px;
+  display:block;
+  margin:20px auto;
+}
+button {
+  background:#00eaff;
+  border:none;
+  padding:10px 25px;
+  font-size:18px;
+  border-radius:12px;
+  cursor:pointer;
+}
+</style>
+</head>
+
+<body>
+<h1>🎵 بيانو بالإيماءات ✋</h1>
+<p>✋ يد مفتوحة = عزف | ✊ قبضة = توقف</p>
+<button onclick="init()">ابدأ</button>
+
+<canvas id="game" width="420" height="200"></canvas>
+<div id="webcam-container"></div>
+
+<script>
+const URL = "https://teachablemachine.withgoogle.com/models/9CmidnnAQ/";
+
+let model, webcam;
+let canvas = document.getElementById("game");
+let ctx = canvas.getContext("2d");
+
+let audioCtx;
+let currentKey = 0;
+let playing = false;
+
+// مفاتيح البيانو
+const keys = [
+  {note:"C", freq:261.6},
+  {note:"D", freq:293.7},
+  {note:"E", freq:329.6},
+  {note:"F", freq:349.2},
+  {note:"G", freq:392.0},
+  {note:"A", freq:440.0},
+  {note:"B", freq:493.9}
+];
+
+async function init(){
+  model = await tmImage.load(URL+"model.json", URL+"metadata.json");
+
+  webcam = new tmImage.Webcam(200,200,true);
+  await webcam.setup();
+  await webcam.play();
+  document.getElementById("webcam-container").appendChild(webcam.canvas);
+
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  controlLoop();
+  draw();
+}
+
+async function controlLoop(){
+  webcam.update();
+  const p = await model.predict(webcam.canvas);
+
+  let openHand = p.find(x=>x.className.toLowerCase().includes("up"));
+  let closedHand = p.find(x=>x.className.toLowerCase().includes("down"));
+
+  if(openHand && openHand.probability > 0.85 && !playing){
+    playTone(keys[currentKey].freq);
+    currentKey = (currentKey + 1) % keys.length;
+    playing = true;
+  }
+
+  if(closedHand && closedHand.probability > 0.85){
+    playing = false;
+  }
+
+  requestAnimationFrame(controlLoop);
+}
+
+function playTone(freq){
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+
+  osc.frequency.value = freq;
+  osc.type = "sine";
+
+  gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.4, audioCtx.currentTime+0.05);
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.start();
+  osc.stop(audioCtx.currentTime+0.4);
+}
+
+function draw(){
+  ctx.clearRect(0,0,420,200);
+
+  const keyWidth = canvas.width / keys.length;
+
+  keys.forEach((k,i)=>{
+    ctx.fillStyle = i === currentKey ? "#00eaff" : "#fff";
+    ctx.fillRect(i*keyWidth,50,keyWidth-2,120);
+
+    ctx.fillStyle="#000";
+    ctx.fillText(k.note,i*keyWidth+keyWidth/2-5,130);
+  });
+
+  requestAnimationFrame(draw);
+}
+</script>
+</body>
+</html>
